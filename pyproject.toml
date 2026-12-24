@@ -1,0 +1,19 @@
+[project]
+name = "neuralquest"
+version = "0.1.0"
+description = "An adaptive autonomous intelligence research platform using deep reinforcement learning"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "torch",
+    "gymnasium",
+    "matplotlib",
+    "pygame"
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
