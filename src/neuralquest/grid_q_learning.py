@@ -4,168 +4,122 @@ import random
 from neuralquest.grid_environment import GridWorld
 
 
-# Reproducibility
-random.seed(42)
+def initialize_q_table(env):
+    """Create a Q-table for every possible state."""
+
+    q_table = {}
+
+    for row in range(env.rows):
+        for col in range(env.cols):
+            for has_objective in [False, True]:
+                state = (row, col, has_objective)
+                q_table[state] = [0.0, 0.0, 0.0, 0.0]
+
+    return q_table
 
 
-# Environment
-env = GridWorld()
+def choose_action(state, q_table, epsilon, deterministic=False):
+    """Select an action using epsilon-greedy."""
 
-# Hyperparameters
-ALPHA = 0.1
-GAMMA = 0.95
-
-EPSILON = 1.0
-EPSILON_DECAY = 0.995
-MIN_EPSILON = 0.05
-
-EPISODES = 5000
-
-ACTIONS = [0, 1, 2, 3]
-
-ACTION_NAMES = {
-    0: "UP",
-    1: "DOWN",
-    2: "LEFT",
-    3: "RIGHT"
-}
-
-
-# Initialize Q-table
-# Each state maps to four action values.
-q_table = {}
-
-for row in range(env.rows):
-    for col in range(env.cols):
-        for has_objective in [False, True]:
-
-            state = (row, col, has_objective)
-            q_table[state] = [0.0] * len(ACTIONS)
-
-
-def choose_action(state, epsilon):
-    """Choose an action using epsilon-greedy exploration."""
+    actions = [0, 1, 2, 3]
 
     if random.random() < epsilon:
-        return random.choice(ACTIONS)
+        return random.choice(actions)
 
     values = q_table[state]
     best_value = max(values)
 
     best_actions = [
-        action
-        for action in ACTIONS
+        action for action in actions
         if values[action] == best_value
     ]
+
+    if deterministic:
+        return best_actions[0]
 
     return random.choice(best_actions)
 
 
-# Training
-successes = 0
-episode_rewards = []
+def train_agent(episodes=5000):
+    """Train the Q-learning agent and return its learned Q-table."""
 
-for episode in range(EPISODES):
+    random.seed(42)
 
-    state = env.reset()
+    env = GridWorld()
 
-    total_reward = 0
+    ALPHA = 0.1
+    GAMMA = 0.95
 
-    for step in range(env.max_steps):
+    epsilon = 1.0
+    EPSILON_DECAY = 0.995
+    MIN_EPSILON = 0.05
 
-        # Select action
-        action = choose_action(state, EPSILON)
+    q_table = initialize_q_table(env)
 
-        # Interact with environment
-        next_state, reward, terminated, truncated, info = (
-            env.step(action)
-        )
+    successes = 0
+    episode_rewards = []
 
-        # Calculate Bellman target
-        if terminated:
-            target = reward
-        else:
-            target = (
-                reward
-                + GAMMA * max(q_table[next_state])
+    for episode in range(episodes):
+
+        state = env.reset()
+        total_reward = 0
+
+        for step in range(env.max_steps):
+
+            action = choose_action(
+                state, q_table, epsilon
             )
 
-        # Temporal Difference error
-        td_error = target - q_table[state][action]
+            next_state, reward, terminated, truncated, info = (
+                env.step(action)
+            )
 
-        # Update Q-value
-        q_table[state][action] += ALPHA * td_error
+            if terminated:
+                target = reward
+            else:
+                target = (
+                    reward
+                    + GAMMA * max(q_table[next_state])
+                )
 
-        total_reward += reward
+            td_error = target - q_table[state][action]
 
-        state = next_state
+            q_table[state][action] += ALPHA * td_error
 
-        if terminated:
-            successes += 1
-            break
+            total_reward += reward
+            state = next_state
 
-        if truncated:
-            break
+            if terminated:
+                successes += 1
+                break
 
-    episode_rewards.append(total_reward)
+            if truncated:
+                break
 
-    # Decay exploration
-    EPSILON = max(
-        MIN_EPSILON,
-        EPSILON * EPSILON_DECAY
-    )
+        episode_rewards.append(total_reward)
 
-    # Training progress
-    if (episode + 1) % 500 == 0:
-        recent_success_rate = (
-            successes / (episode + 1)
-        ) * 100
-
-        print(
-            f"Episode {episode + 1:4} | "
-            f"Success rate: {recent_success_rate:6.2f}% | "
-            f"Epsilon: {EPSILON:.3f}"
+        epsilon = max(
+            MIN_EPSILON,
+            epsilon * EPSILON_DECAY
         )
 
+        if (episode + 1) % 500 == 0:
+            success_rate = successes / (episode + 1) * 100
 
-# Evaluation without exploration
-print("\n========== EVALUATION ==========")
+            print(
+                f"Episode {episode + 1:4} | "
+                f"Success rate: {success_rate:6.2f}% | "
+                f"Epsilon: {epsilon:.3f}"
+            )
 
-state = env.reset()
+    print("\nTraining completed!")
 
-path = [state]
-actions_taken = []
-
-for _ in range(env.max_steps):
-
-    action = choose_action(state, epsilon=0.0)
-
-    next_state, reward, terminated, truncated, info = (
-        env.step(action)
-    )
-
-    actions_taken.append(ACTION_NAMES[action])
-    path.append(next_state)
-
-    state = next_state
-
-    if terminated or truncated:
-        break
+    return q_table, episode_rewards
 
 
-print("\nLearned state sequence:")
+if __name__ == "__main__":
 
-for item in path:
-    print(item)
+    q_table, rewards = train_agent()
 
-print("\nActions:", actions_taken)
-print("Total moves:", len(actions_taken))
-print("Objective collected:", state[2])
-print("Goal reached:", state[:2] == env.exit and state[2])
-
-
-# Final statistics
-print("\n========== TRAINING SUMMARY ==========")
-print("Episodes:", EPISODES)
-print("Successful episodes:", successes)
-print("Final exploration rate:", round(EPSILON, 3))
+    print("\nTotal training episodes:", len(rewards))
+    print("Learned Q-table states:", len(q_table))
