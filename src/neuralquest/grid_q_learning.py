@@ -41,7 +41,7 @@ def choose_action(state, q_table, epsilon, deterministic=False):
 
 
 def train_agent(episodes=5000):
-    """Train the Q-learning agent and return its learned Q-table."""
+    """Train the Q-learning agent and return training history."""
 
     random.seed(42)
 
@@ -57,12 +57,15 @@ def train_agent(episodes=5000):
     q_table = initialize_q_table(env)
 
     successes = 0
+
     episode_rewards = []
+    episode_successes = []
 
     for episode in range(episodes):
 
         state = env.reset()
         total_reward = 0
+        episode_success = 0
 
         for step in range(env.max_steps):
 
@@ -91,12 +94,14 @@ def train_agent(episodes=5000):
 
             if terminated:
                 successes += 1
+                episode_success = 1
                 break
 
             if truncated:
                 break
 
         episode_rewards.append(total_reward)
+        episode_successes.append(episode_success)
 
         epsilon = max(
             MIN_EPSILON,
@@ -104,6 +109,7 @@ def train_agent(episodes=5000):
         )
 
         if (episode + 1) % 500 == 0:
+
             success_rate = successes / (episode + 1) * 100
 
             print(
@@ -114,12 +120,13 @@ def train_agent(episodes=5000):
 
     print("\nTraining completed!")
 
-    return q_table, episode_rewards
+    return q_table, episode_rewards, episode_successes
 
 
 if __name__ == "__main__":
 
-    q_table, rewards = train_agent()
+    q_table, rewards, successes = train_agent()
 
     print("\nTotal training episodes:", len(rewards))
     print("Learned Q-table states:", len(q_table))
+    print("Success history recorded:", len(successes))

@@ -1,4 +1,7 @@
 
+import os
+import csv
+
 from neuralquest.grid_environment import GridWorld
 from neuralquest.grid_q_learning import train_agent, choose_action
 
@@ -6,6 +9,8 @@ from neuralquest.grid_q_learning import train_agent, choose_action
 def evaluate_agent(q_table, episodes=100):
 
     env = GridWorld()
+
+    results = []
 
     successes = 0
     failures = 0
@@ -22,10 +27,10 @@ def evaluate_agent(q_table, episodes=100):
 
         episode_reward = 0
         steps = 0
+        success = 0
 
         for _ in range(env.max_steps):
 
-            # No exploration during evaluation
             action = choose_action(
                 state,
                 q_table,
@@ -43,6 +48,7 @@ def evaluate_agent(q_table, episodes=100):
 
             if terminated:
                 successes += 1
+                success = 1
                 successful_steps.append(steps)
                 break
 
@@ -53,9 +59,15 @@ def evaluate_agent(q_table, episodes=100):
         total_rewards.append(episode_reward)
         total_steps.append(steps)
 
-    # Calculate metrics
-    success_rate = successes / episodes * 100
+        results.append({
+            "episode": episode + 1,
+            "reward": episode_reward,
+            "steps": steps,
+            "success": success
+        })
 
+    # Calculate aggregate metrics
+    success_rate = successes / episodes * 100
     average_reward = sum(total_rewards) / episodes
     average_steps = sum(total_steps) / episodes
 
@@ -73,20 +85,53 @@ def evaluate_agent(q_table, episodes=100):
     print(f"Success rate: {success_rate:.2f}%")
     print(f"Average reward: {average_reward:.2f}")
     print(f"Average episode length: {average_steps:.2f}")
+    print(
+        f"Average successful episode length: "
+        f"{average_successful_steps:.2f}"
+    )
 
-    if successes:
-        print(
-            "Average steps on successful episodes:",
-            f"{average_successful_steps:.2f}"
+    return results
+
+
+def save_evaluation_results(results):
+
+    os.makedirs("outputs", exist_ok=True)
+
+    csv_path = "outputs/evaluation_results.csv"
+
+    with open(csv_path, "w", newline="") as file:
+
+        fieldnames = [
+            "episode",
+            "reward",
+            "steps",
+            "success"
+        ]
+
+        writer = csv.DictWriter(
+            file,
+            fieldnames=fieldnames
         )
+
+        writer.writeheader()
+        writer.writerows(results)
+
+    print(f"\nEvaluation results saved to: {csv_path}")
 
 
 if __name__ == "__main__":
 
     print("Training NeuralQuest agent...\n")
 
-    q_table, training_rewards = train_agent(episodes=5000)
+    q_table, training_rewards, training_successes = train_agent(
+        episodes=5000
+    )
 
     print("\nTraining finished. Starting evaluation...")
 
-    evaluate_agent(q_table, episodes=100)
+    results = evaluate_agent(
+        q_table,
+        episodes=100
+    )
+
+    save_evaluation_results(results)
