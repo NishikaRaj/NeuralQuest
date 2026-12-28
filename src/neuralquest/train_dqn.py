@@ -9,12 +9,18 @@ from neuralquest.grid_environment import GridWorld
 from neuralquest.dqn_agent import DQNAgent
 
 
-def train_dqn(episodes=1000, batch_size=32):
+def train_dqn(episodes=1000, batch_size=32, seed=42,
+              save_outputs=True):
 
-    # Reproducibility
-    random.seed(42)
-    np.random.seed(42)
-    torch.manual_seed(42)
+    # -----------------------------------------
+    # 1. Reproducibility
+    # -----------------------------------------
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+    print(f"\nRandom seed: {seed}")
 
     # Initialize environment and agent
     env = GridWorld()
@@ -28,9 +34,13 @@ def train_dqn(episodes=1000, batch_size=32):
     print("Device:", agent.device)
     print("Training episodes:", episodes)
     print("Batch size:", batch_size)
+    print("Random seed:", seed)
     print("=" * 50)
 
-    # Main training loop
+    # -----------------------------------------
+    # 2. Main training loop
+    # -----------------------------------------
+
     for episode in range(1, episodes + 1):
 
         state = env.reset()
@@ -44,15 +54,15 @@ def train_dqn(episodes=1000, batch_size=32):
 
         while not (terminated or truncated):
 
-            # 1. Select action
+            # Select action
             action = agent.select_action(state)
 
-            # 2. Interact with environment
+            # Interact with environment
             next_state, reward, terminated, truncated, info = (
                 env.step(action)
             )
 
-            # 3. Store experience
+            # Store experience
             agent.replay_buffer.add(
                 state,
                 action,
@@ -61,18 +71,18 @@ def train_dqn(episodes=1000, batch_size=32):
                 terminated
             )
 
-            # 4. Optimize policy network
+            # Optimize policy network
             loss = agent.optimize_model(batch_size)
 
             if loss is not None:
                 episode_losses.append(loss)
 
-            # 5. Update episode information
+            # Update episode information
             state = next_state
             episode_reward += reward
             episode_steps += 1
 
-        # 6. Decay exploration after each episode
+        # Decay exploration
         agent.decay_epsilon()
 
         # Calculate metrics
@@ -112,40 +122,49 @@ def train_dqn(episodes=1000, batch_size=32):
                 f"Loss: {average_loss:.4f}"
             )
 
-    # Create output directory
-    os.makedirs("outputs", exist_ok=True)
+    # -----------------------------------------
+    # 3. Save outputs when requested
+    # -----------------------------------------
 
-    # Save training history
-    history_path = "outputs/dqn_training_history.csv"
+    if save_outputs:
 
-    with open(history_path, "w", newline="") as file:
+        os.makedirs("outputs", exist_ok=True)
 
-        fieldnames = [
-            "episode",
-            "reward",
-            "steps",
-            "success",
-            "epsilon",
-            "average_loss"
-        ]
+        history_path = "outputs/dqn_training_history.csv"
 
-        writer = csv.DictWriter(
-            file,
-            fieldnames=fieldnames
+        with open(history_path, "w", newline="") as file:
+
+            fieldnames = [
+                "episode",
+                "reward",
+                "steps",
+                "success",
+                "epsilon",
+                "average_loss"
+            ]
+
+            writer = csv.DictWriter(
+                file,
+                fieldnames=fieldnames
+            )
+
+            writer.writeheader()
+            writer.writerows(training_history)
+
+        model_path = "outputs/dqn_policy.pth"
+
+        torch.save(
+            agent.policy_network.state_dict(),
+            model_path
         )
 
-        writer.writeheader()
-        writer.writerows(training_history)
+        print("\nTraining history saved:", history_path)
+        print("Trained model saved:", model_path)
 
-    # Save trained policy network
-    model_path = "outputs/dqn_policy.pth"
+    # -----------------------------------------
+    # 4. Training summary
+    # -----------------------------------------
 
-    torch.save(
-        agent.policy_network.state_dict(),
-        model_path
-    )
-
-    # Training summary
     total_successes = sum(
         item["success"] for item in training_history
     )
@@ -158,14 +177,9 @@ def train_dqn(episodes=1000, batch_size=32):
     print("=" * 50)
     print("Total episodes:", episodes)
     print("Successful episodes:", total_successes)
-    print(
-        f"Overall success rate: "
-        f"{overall_success_rate:.2f}%"
-    )
+    print(f"Overall success rate: {overall_success_rate:.2f}%")
     print("Final epsilon:", round(agent.epsilon, 4))
     print("Optimization steps:", agent.optimization_steps)
-    print("Training history saved:", history_path)
-    print("Trained model saved:", model_path)
 
     return agent, training_history
 
@@ -174,5 +188,6 @@ if __name__ == "__main__":
 
     trained_agent, history = train_dqn(
         episodes=1000,
-        batch_size=32
+        batch_size=32,
+        seed=42
     )

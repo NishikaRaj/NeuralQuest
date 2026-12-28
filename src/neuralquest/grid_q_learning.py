@@ -40,10 +40,19 @@ def choose_action(state, q_table, epsilon, deterministic=False):
     return random.choice(best_actions)
 
 
-def train_agent(episodes=5000):
-    """Train the Q-learning agent and return training history."""
+def train_agent(episodes=5000, seed=42):
+    """
+    Train the Q-learning agent.
 
-    random.seed(42)
+    Args:
+        episodes: Number of training episodes.
+        seed: Random seed controlling training randomness.
+    """
+
+    # Initialize randomness for this experiment.
+    random.seed(seed)
+
+    print(f"\nRandom seed: {seed}")
 
     env = GridWorld()
 
