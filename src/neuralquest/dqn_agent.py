@@ -10,11 +10,7 @@ from neuralquest.target_network import create_networks
 
 
 def encode_state(state, grid_height=5, grid_width=5):
-    """
-    Normalize a GridWorld state.
-
-    State format: (row, column, has_objective)
-    """
+    """Normalize a GridWorld state."""
 
     row, col, has_objective = state
 
@@ -34,7 +30,8 @@ class DQNAgent:
         learning_rate=0.001,
         gamma=0.95,
         epsilon=1.0,
-        buffer_capacity=10000
+        buffer_capacity=10000,
+        target_update_frequency=100
     ):
 
         self.device = torch.device(
@@ -42,27 +39,38 @@ class DQNAgent:
             else "cpu"
         )
 
+        # Learning parameters
         self.gamma = gamma
         self.epsilon = epsilon
+        self.epsilon_decay = 0.995
+        self.epsilon_min = 0.05
         self.action_size = action_size
 
+        # Target network synchronization
+        self.target_update_frequency = target_update_frequency
+        self.optimization_steps = 0
+
+        # Create policy and target networks
         self.policy_network, self.target_network = (
             create_networks(self.device)
         )
 
+        # Optimizer
         self.optimizer = optim.Adam(
             self.policy_network.parameters(),
             lr=learning_rate
         )
 
+        # Huber loss
         self.loss_function = nn.SmoothL1Loss()
 
+        # Replay buffer
         self.replay_buffer = ReplayBuffer(
             capacity=buffer_capacity
         )
 
     def select_action(self, state):
-        """Choose an action using epsilon-greedy."""
+        """Choose an action using epsilon-greedy strategy."""
 
         if random.random() < self.epsilon:
             return random.randrange(self.action_size)
@@ -80,24 +88,35 @@ class DQNAgent:
 
         return q_values.argmax(dim=1).item()
 
-    def optimize_model(self, batch_size=32):
-        """
-        Train the policy network using a random batch
-        from the Replay Buffer.
-        """
+    def decay_epsilon(self):
+        """Gradually reduce exploration."""
 
-        # Step 1: Check whether enough experiences exist
+        self.epsilon = max(
+            self.epsilon_min,
+            self.epsilon * self.epsilon_decay
+        )
+
+    def update_target_network(self):
+        """Copy policy network weights to target network."""
+
+        self.target_network.load_state_dict(
+            self.policy_network.state_dict()
+        )
+
+        self.target_network.eval()
+
+    def optimize_model(self, batch_size=32):
+        """Train the policy network using replay experiences."""
+
         if len(self.replay_buffer) < batch_size:
             return None
 
-        # Step 2: Randomly sample a batch
         batch = self.replay_buffer.sample(batch_size)
 
         states, actions, rewards, next_states, terminated = zip(
             *batch
         )
 
-        # Step 3: Convert experiences into tensors
         states = torch.tensor(
             [encode_state(state) for state in states],
             dtype=torch.float32,
@@ -128,7 +147,7 @@ class DQNAgent:
             device=self.device
         )
 
-        # Step 4: Predict Q-values for chosen actions
+        # Policy network predicts Q-values
         predicted_q_values = self.policy_network(states)
 
         predicted_q_values = predicted_q_values.gather(
@@ -136,7 +155,7 @@ class DQNAgent:
             actions.unsqueeze(1)
         ).squeeze(1)
 
-        # Step 5: Calculate target Q-values
+        # Target network calculates Bellman targets
         with torch.no_grad():
 
             next_q_values = self.target_network(next_states)
@@ -152,23 +171,35 @@ class DQNAgent:
                 * (1 - terminated)
             )
 
-        # Step 6: Calculate Huber Loss
+        # Calculate loss
         loss = self.loss_function(
             predicted_q_values,
             target_q_values
         )
 
-        # Step 7: Update policy network
+        # Backpropagation
         self.optimizer.zero_grad()
 
         loss.backward()
 
+        # Gradient clipping
         torch.nn.utils.clip_grad_norm_(
             self.policy_network.parameters(),
             max_norm=10.0
         )
 
+        # Update policy network weights
         self.optimizer.step()
+
+        # Count successful optimization steps
+        self.optimization_steps += 1
+
+        # Synchronize target network periodically
+        if (
+            self.optimization_steps
+            % self.target_update_frequency == 0
+        ):
+            self.update_target_network()
 
         return loss.item()
 
@@ -180,9 +211,18 @@ if __name__ == "__main__":
     print("DQN Agent Initialization")
     print("------------------------")
     print("Device:", agent.device)
-    print("Policy network:", agent.policy_network)
-    print("Target network:", agent.target_network)
-    print("Replay Buffer size:", len(agent.replay_buffer))
+    print("Initial epsilon:", agent.epsilon)
+    print("Target update frequency:", agent.target_update_frequency)
+    print("Optimization steps:", agent.optimization_steps)
 
-    print("\nOptimization test:")
-    print("Result without experiences:", agent.optimize_model())
+    print("\nTesting epsilon decay:")
+
+    for episode in range(10):
+        agent.decay_epsilon()
+        print(
+            f"Episode {episode + 1}: "
+            f"epsilon = {agent.epsilon:.4f}"
+        )
+
+    print("\nOptimization without experiences:")
+    print("Result:", agent.optimize_model())
