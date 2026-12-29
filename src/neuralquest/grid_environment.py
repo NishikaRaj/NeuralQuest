@@ -1,13 +1,13 @@
 
 class GridWorld:
     """
-    A grid-based environment for reinforcement learning.
+    A grid-based reinforcement learning environment.
 
     The agent must collect an objective and reach the exit
     while avoiding obstacles.
     """
 
-    def __init__(self):
+    def __init__(self, obstacles=None):
 
         # Grid dimensions
         self.rows = 5
@@ -18,21 +18,51 @@ class GridWorld:
         self.objective = (3, 3)
         self.exit = (4, 4)
 
-        # Obstacle positions
-        self.obstacles = {
-    (0, 2),
-    (1, 1),
-    (1, 3),
-    (2, 4),
-    (3, 1),
-    (4, 3)
-}
+        # Default obstacle layout
+        default_obstacles = {
+            (0, 2),
+            (1, 1),
+            (1, 3),
+            (2, 4),
+            (3, 1),
+            (4, 3)
+        }
+
+        # Use custom obstacles if provided
+        self.obstacles = (
+            set(obstacles)
+            if obstacles is not None
+            else default_obstacles
+        )
+
+        # Validate obstacle positions
+        important_positions = {
+            self.start,
+            self.objective,
+            self.exit
+        }
+
+        for position in self.obstacles:
+
+            row, col = position
+
+            if not (0 <= row < self.rows and
+                    0 <= col < self.cols):
+                raise ValueError(
+                    f"Obstacle outside grid: {position}"
+                )
+
+            if position in important_positions:
+                raise ValueError(
+                    f"Obstacle overlaps important position: {position}"
+                )
+
         # Available actions
         self.actions = {
-            0: (-1, 0),  # Up
-            1: (1, 0),   # Down
-            2: (0, -1),  # Left
-            3: (0, 1)    # Right
+            0: (-1, 0),
+            1: (1, 0),
+            2: (0, -1),
+            3: (0, 1)
         }
 
         # Agent state
@@ -45,8 +75,6 @@ class GridWorld:
         self.episode_over = False
 
     def reset(self):
-        """Reset the environment."""
-
         self.agent_position = self.start
         self.has_objective = False
         self.current_step = 0
@@ -55,19 +83,10 @@ class GridWorld:
         return self.get_state()
 
     def get_state(self):
-        """Return the current state."""
-
         row, col = self.agent_position
-
         return (row, col, self.has_objective)
 
     def step(self, action):
-        """
-        Execute an action.
-
-        Returns:
-        next_state, reward, terminated, truncated, info
-        """
 
         if self.episode_over:
             raise RuntimeError(
@@ -99,7 +118,6 @@ class GridWorld:
         elif (new_row, new_col) in self.obstacles:
             new_row, new_col = row, col
 
-        # Update position
         self.agent_position = (new_row, new_col)
 
         # Collect objective
@@ -110,7 +128,7 @@ class GridWorld:
             self.has_objective = True
             reward = 10
 
-        # Check successful completion
+        # Successful completion
         terminated = (
             self.agent_position == self.exit
             and self.has_objective
@@ -119,7 +137,7 @@ class GridWorld:
         if terminated:
             reward = 50
 
-        # Check time limit
+        # Time limit
         truncated = (
             self.current_step >= self.max_steps
             and not terminated
@@ -146,13 +164,18 @@ if __name__ == "__main__":
 
     env = GridWorld()
 
+    print("Default layout:", env.obstacles)
     print("Initial state:", env.reset())
 
-    result = env.step(3)
+    custom_obstacles = {
+        (0, 1),
+        (1, 3),
+        (2, 2),
+        (3, 0),
+        (4, 2)
+    }
 
-    print("\nAfter moving RIGHT:")
-    print("State:", result[0])
-    print("Reward:", result[1])
-    print("Terminated:", result[2])
-    print("Truncated:", result[3])
-    print("Info:", result[4])
+    custom_env = GridWorld(obstacles=custom_obstacles)
+
+    print("\nCustom layout:", custom_env.obstacles)
+    print("Custom initial state:", custom_env.reset())
