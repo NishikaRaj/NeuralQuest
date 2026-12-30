@@ -95,13 +95,17 @@ def train_generalized_double_dqn(
             # Get valid actions in next state
             next_valid_actions = env.get_valid_actions()
 
+            # Treat both successful termination and
+            # time-limit truncation as episode-ending.
+            episode_done = terminated or truncated
+
             # Store transition including action mask
             agent.replay_buffer.add(
                 state,
                 action,
                 reward,
                 next_state,
-                terminated,
+                episode_done,
                 next_valid_actions
             )
 

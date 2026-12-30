@@ -1,21 +1,22 @@
 
-import random
-import numpy as np
-import torch
-import csv
 import os
+import csv
+import random
 import time
 
-from neuralquest.layout_generator import generate_random_obstacles
+import numpy as np
+import torch
+
 from neuralquest.generalized_grid_environment import GeneralizedGridWorld
+from neuralquest.layout_generator import generate_random_obstacles
 from neuralquest.generalized_dqn_agent import GeneralizedDQNAgent
 
 
 def train_generalized_dqn(
     episodes=1000,
     num_layouts=20,
-    seed=42,
-    batch_size=32
+    batch_size=32,
+    seed=42
 ):
 
     # Reproducibility
@@ -23,31 +24,38 @@ def train_generalized_dqn(
     np.random.seed(seed)
     torch.manual_seed(seed)
 
-    print("NEURALQUEST")
+    print("\nNEURALQUEST")
     print("MASKED GENERALIZED DQN TRAINING")
     print("=" * 45)
 
     print("Training episodes:", episodes)
     print("Training layouts:", num_layouts)
+    print("Random seed:", seed)
 
-    # Generate unique training layouts
-    layouts = [
-        generate_random_obstacles(
-            seed=seed + i,
+    # Generate training layouts
+    layouts = []
+
+    for layout_seed in range(seed, seed + num_layouts):
+
+        obstacles = generate_random_obstacles(
+            seed=layout_seed,
             obstacle_count=6
         )
-        for i in range(num_layouts)
-    ]
 
-    assert len({
+        layouts.append(obstacles)
+
+    # Check layout uniqueness
+    unique_layouts = {
         tuple(sorted(layout))
         for layout in layouts
-    }) == num_layouts
+    }
 
-    # Initialize shared agent
+    assert len(unique_layouts) == num_layouts, (
+        "Duplicate training layouts detected!"
+    )
+
+    # Initialize agent
     agent = GeneralizedDQNAgent()
-
-    print("Device:", agent.device)
 
     episode_rewards = []
     episode_successes = []
@@ -56,6 +64,7 @@ def train_generalized_dqn(
 
     start_time = time.time()
 
+    # Training loop
     for episode in range(episodes):
 
         # Randomly select a training layout
@@ -79,12 +88,13 @@ def train_generalized_dqn(
             # Obtain valid actions in current state
             valid_actions = env.get_valid_actions()
 
-            # Agent can only select a valid action
+            # Agent selects only a valid action
             action = agent.select_action(
                 state,
                 valid_actions
             )
 
+            # Interact with environment
             next_state, reward, terminated, truncated, info = (
                 env.step(action)
             )
@@ -92,13 +102,18 @@ def train_generalized_dqn(
             # Obtain valid actions in next state
             next_valid_actions = env.get_valid_actions()
 
+            # IMPORTANT:
+            # Both successful termination and time-limit
+            # truncation end the task episode.
+            episode_done = terminated or truncated
+
             # Store transition with next-state action mask
             agent.replay_buffer.add(
                 state,
                 action,
                 reward,
                 next_state,
-                terminated,
+                episode_done,
                 next_valid_actions
             )
 
@@ -109,12 +124,15 @@ def train_generalized_dqn(
                 losses.append(loss)
 
             state = next_state
+
             total_reward += reward
             steps += 1
 
         # Reduce exploration gradually
         agent.decay_epsilon()
 
+        # Successful completion requires reaching the exit
+        # after collecting the objective.
         success = int(
             terminated and info["has_objective"]
         )
@@ -137,20 +155,30 @@ def train_generalized_dqn(
                 episode_rewards[-100:]
             )
 
+            recent_steps = np.mean(
+                episode_steps[-100:]
+            )
+
             print(
-                f"Episode {episode + 1}/{episodes} | "
-                f"Success: {recent_success:.2f}% | "
-                f"Reward: {recent_reward:.2f} | "
+                f"Episode {episode + 1:4d}/{episodes} | "
+                f"Success: {recent_success:6.2f}% | "
+                f"Reward: {recent_reward:7.2f} | "
+                f"Steps: {recent_steps:5.2f} | "
                 f"Epsilon: {agent.epsilon:.3f}"
             )
 
     training_time = time.time() - start_time
 
-    # Save separate masked experiment outputs
+    # Create output directory
     os.makedirs("outputs", exist_ok=True)
 
+    # Save training history
+    history_path = (
+        "outputs/masked_generalized_dqn_training.csv"
+    )
+
     with open(
-        "outputs/masked_generalized_dqn_training.csv",
+        history_path,
         "w",
         newline=""
     ) as file:
@@ -165,52 +193,68 @@ def train_generalized_dqn(
             "loss"
         ])
 
-        for i in range(episodes):
+        for index in range(episodes):
 
             writer.writerow([
-                i + 1,
-                episode_rewards[i],
-                episode_successes[i],
-                episode_steps[i],
-                episode_losses[i]
+                index + 1,
+                episode_rewards[index],
+                episode_successes[index],
+                episode_steps[index],
+                episode_losses[index]
             ])
 
-    # Preserve original unmasked model checkpoint
-    torch.save(
-        agent.policy_network.state_dict(),
+    # Save model checkpoint
+    model_path = (
         "outputs/masked_generalized_dqn_model.pth"
     )
 
-    print("\nMASKED TRAINING COMPLETED")
+    torch.save(
+        agent.policy_network.state_dict(),
+        model_path
+    )
+
+    print("\nTRAINING COMPLETED")
     print("=" * 45)
 
     print(
-        "Training time:",
-        round(training_time, 2),
-        "seconds"
+        "Overall training success:",
+        f"{np.mean(episode_successes) * 100:.2f}%"
     )
 
     print(
-        "Overall training success:",
-        round(np.mean(episode_successes) * 100, 2),
-        "%"
+        "Average reward:",
+        f"{np.mean(episode_rewards):.2f}"
     )
 
-    print("Final epsilon:", round(agent.epsilon, 4))
-    print("Optimization steps:", agent.optimization_steps)
-
-    print("Training history saved:")
-    print("outputs/masked_generalized_dqn_training.csv")
-
-    print("Model saved:")
-    print("outputs/masked_generalized_dqn_model.pth")
-
-    return (
-        agent,
-        layouts,
-        episode_rewards,
-        episode_successes
+    print(
+        "Average steps:",
+        f"{np.mean(episode_steps):.2f}"
     )
+
+    print(
+        "Optimization steps:",
+        agent.optimization_steps
+    )
+
+    print(
+        "Final epsilon:",
+        f"{agent.epsilon:.3f}"
+    )
+
+    print(
+        "Training time:",
+        f"{training_time:.2f} seconds"
+    )
+
+    print("Training history:", history_path)
+    print("Model checkpoint:", model_path)
+
+    return agent, {
+        "rewards": episode_rewards,
+        "successes": episode_successes,
+        "steps": episode_steps,
+        "losses": episode_losses
+    }
 
 
 if __name__ == "__main__":
@@ -218,5 +262,6 @@ if __name__ == "__main__":
     train_generalized_dqn(
         episodes=1000,
         num_layouts=20,
+        batch_size=32,
         seed=42
     )
