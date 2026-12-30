@@ -17,19 +17,20 @@ def train_generalized_dqn(
     seed=42,
     batch_size=32
 ):
+
     # Reproducibility
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
 
     print("NEURALQUEST")
-    print("GENERALIZED DQN TRAINING")
+    print("MASKED GENERALIZED DQN TRAINING")
     print("=" * 45)
 
     print("Training episodes:", episodes)
     print("Training layouts:", num_layouts)
 
-    # Generate a collection of unique training layouts
+    # Generate unique training layouts
     layouts = [
         generate_random_obstacles(
             seed=seed + i,
@@ -38,10 +39,12 @@ def train_generalized_dqn(
         for i in range(num_layouts)
     ]
 
-    # Verify layouts are unique
-    assert len({tuple(sorted(layout)) for layout in layouts}) == num_layouts
+    assert len({
+        tuple(sorted(layout))
+        for layout in layouts
+    }) == num_layouts
 
-    # Initialize one shared agent
+    # Initialize shared agent
     agent = GeneralizedDQNAgent()
 
     print("Device:", agent.device)
@@ -55,7 +58,7 @@ def train_generalized_dqn(
 
     for episode in range(episodes):
 
-        # Select a random training layout
+        # Randomly select a training layout
         layout_index = random.randrange(num_layouts)
 
         env = GeneralizedGridWorld(
@@ -67,27 +70,39 @@ def train_generalized_dqn(
         total_reward = 0
         steps = 0
         losses = []
+
         terminated = False
         truncated = False
 
         while not (terminated or truncated):
 
-            action = agent.select_action(state)
+            # Obtain valid actions in current state
+            valid_actions = env.get_valid_actions()
+
+            # Agent can only select a valid action
+            action = agent.select_action(
+                state,
+                valid_actions
+            )
 
             next_state, reward, terminated, truncated, info = (
                 env.step(action)
             )
 
-            # Store the transition.
-            # Only true termination masks future Q-values.
+            # Obtain valid actions in next state
+            next_valid_actions = env.get_valid_actions()
+
+            # Store transition with next-state action mask
             agent.replay_buffer.add(
                 state,
                 action,
                 reward,
                 next_state,
-                terminated
+                terminated,
+                next_valid_actions
             )
 
+            # Learn from replayed experiences
             loss = agent.optimize_model(batch_size)
 
             if loss is not None:
@@ -97,19 +112,20 @@ def train_generalized_dqn(
             total_reward += reward
             steps += 1
 
-        # Decay exploration after each episode
+        # Reduce exploration gradually
         agent.decay_epsilon()
 
-        success = int(terminated and info["has_objective"])
+        success = int(
+            terminated and info["has_objective"]
+        )
 
         episode_rewards.append(total_reward)
         episode_successes.append(success)
         episode_steps.append(steps)
 
-        if losses:
-            episode_losses.append(float(np.mean(losses)))
-        else:
-            episode_losses.append(0.0)
+        episode_losses.append(
+            float(np.mean(losses)) if losses else 0.0
+        )
 
         if (episode + 1) % 100 == 0:
 
@@ -130,11 +146,11 @@ def train_generalized_dqn(
 
     training_time = time.time() - start_time
 
-    # Save training history
+    # Save separate masked experiment outputs
     os.makedirs("outputs", exist_ok=True)
 
     with open(
-        "outputs/generalized_dqn_training.csv",
+        "outputs/masked_generalized_dqn_training.csv",
         "w",
         newline=""
     ) as file:
@@ -159,26 +175,42 @@ def train_generalized_dqn(
                 episode_losses[i]
             ])
 
-    # Save model weights
+    # Preserve original unmasked model checkpoint
     torch.save(
         agent.policy_network.state_dict(),
-        "outputs/generalized_dqn_model.pth"
+        "outputs/masked_generalized_dqn_model.pth"
     )
 
-    print("\nTRAINING COMPLETED")
+    print("\nMASKED TRAINING COMPLETED")
     print("=" * 45)
-    print("Training time:", round(training_time, 2), "seconds")
+
+    print(
+        "Training time:",
+        round(training_time, 2),
+        "seconds"
+    )
+
     print(
         "Overall training success:",
         round(np.mean(episode_successes) * 100, 2),
         "%"
     )
+
     print("Final epsilon:", round(agent.epsilon, 4))
     print("Optimization steps:", agent.optimization_steps)
-    print("Training history saved.")
-    print("Model weights saved.")
 
-    return agent, layouts, episode_rewards, episode_successes
+    print("Training history saved:")
+    print("outputs/masked_generalized_dqn_training.csv")
+
+    print("Model saved:")
+    print("outputs/masked_generalized_dqn_model.pth")
+
+    return (
+        agent,
+        layouts,
+        episode_rewards,
+        episode_successes
+    )
 
 
 if __name__ == "__main__":

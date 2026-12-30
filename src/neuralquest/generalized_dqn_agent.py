@@ -6,15 +6,14 @@ import torch.nn as nn
 import torch.optim as optim
 
 from neuralquest.generalized_dqn_network import GeneralizedQNetwork
-from neuralquest.replay_buffer import ReplayBuffer
+from neuralquest.generalized_replay_buffer import GeneralizedReplayBuffer
 
 
 def encode_state(state):
     """
-    Generalized environment already returns a
-    normalized 28-feature observation.
+    The generalized environment already returns
+    a normalized 28-feature observation.
     """
-
     return state
 
 
@@ -47,24 +46,22 @@ class GeneralizedDQNAgent:
         self.target_update_frequency = target_update_frequency
         self.optimization_steps = 0
 
-        # Create policy network
+        # Policy network
         self.policy_network = GeneralizedQNetwork(
             state_size=state_size,
             action_size=action_size
         ).to(self.device)
 
-        # Create target network
+        # Target network
         self.target_network = GeneralizedQNetwork(
             state_size=state_size,
             action_size=action_size
         ).to(self.device)
 
-        # Initially synchronize weights
         self.target_network.load_state_dict(
             self.policy_network.state_dict()
         )
 
-        # Freeze target network
         self.target_network.eval()
 
         for parameter in self.target_network.parameters():
@@ -79,18 +76,34 @@ class GeneralizedDQNAgent:
         # Huber loss
         self.loss_function = nn.SmoothL1Loss()
 
-        # Replay buffer
-        self.replay_buffer = ReplayBuffer(
+        # Generalized replay buffer
+        self.replay_buffer = GeneralizedReplayBuffer(
             capacity=buffer_capacity
         )
 
-    def select_action(self, state):
+    def select_action(self, state, valid_actions):
+        """
+        Select an action only from the currently
+        available valid actions.
+        """
 
-        # Exploration
+        if not valid_actions:
+            raise ValueError(
+                "No valid actions available in this state."
+            )
+
+        if any(
+            action < 0 or action >= self.action_size
+            for action in valid_actions
+        ):
+            raise ValueError("Invalid action index provided.")
+
+        # Exploration: randomly choose a valid action
         if random.random() < self.epsilon:
-            return random.randrange(self.action_size)
 
-        # Exploitation
+            return random.choice(valid_actions)
+
+        # Exploitation: choose the highest-Q valid action
         encoded_state = encode_state(state)
 
         state_tensor = torch.tensor(
@@ -103,7 +116,19 @@ class GeneralizedDQNAgent:
 
             q_values = self.policy_network(state_tensor)
 
-        return q_values.argmax(dim=1).item()
+            masked_q_values = q_values.clone()
+
+            invalid_actions = [
+                action
+                for action in range(self.action_size)
+                if action not in valid_actions
+            ]
+
+            if invalid_actions:
+
+                masked_q_values[0, invalid_actions] = float("-inf")
+
+        return masked_q_values.argmax(dim=1).item()
 
     def decay_epsilon(self):
 
@@ -127,9 +152,14 @@ class GeneralizedDQNAgent:
 
         batch = self.replay_buffer.sample(batch_size)
 
-        states, actions, rewards, next_states, terminated = zip(
-            *batch
-        )
+        (
+            states,
+            actions,
+            rewards,
+            next_states,
+            terminated,
+            next_valid_actions
+        ) = zip(*batch)
 
         states = torch.tensor(
             [encode_state(state) for state in states],
@@ -157,9 +187,23 @@ class GeneralizedDQNAgent:
 
         terminated = torch.tensor(
             terminated,
-            dtype=torch.float32,
+            dtype=torch.bool,
             device=self.device
         )
+
+        # Build a mask for valid next-state actions.
+        # True means the action is allowed.
+        next_action_mask = torch.zeros(
+            (batch_size, self.action_size),
+            dtype=torch.bool,
+            device=self.device
+        )
+
+        for index, valid_actions in enumerate(next_valid_actions):
+
+            for action in valid_actions:
+
+                next_action_mask[index, action] = True
 
         # Select Q-values for actions actually taken
         predicted_q_values = self.policy_network(
@@ -169,20 +213,33 @@ class GeneralizedDQNAgent:
             actions.unsqueeze(1)
         ).squeeze(1)
 
-        # Calculate Bellman targets
+        # Calculate masked Bellman targets
         with torch.no_grad():
 
             next_q_values = self.target_network(next_states)
 
-            max_next_q_values = next_q_values.max(
+            # Ignore invalid next-state actions
+            masked_next_q_values = next_q_values.masked_fill(
+                ~next_action_mask,
+                float("-inf")
+            )
+
+            max_next_q_values = masked_next_q_values.max(
                 dim=1
             ).values
 
+            # Terminal transitions do not bootstrap.
+            # This also safely handles terminal rows
+            # where no next actions are available.
+            max_next_q_values = torch.where(
+                terminated,
+                torch.zeros_like(max_next_q_values),
+                max_next_q_values
+            )
+
             target_q_values = (
                 rewards
-                + self.gamma
-                * max_next_q_values
-                * (1 - terminated)
+                + self.gamma * max_next_q_values
             )
 
         # Huber loss
@@ -238,13 +295,20 @@ if __name__ == "__main__":
         sum(p.numel() for p in agent.target_network.parameters())
     )
 
-    print("\nTesting action selection:")
+    print("\nTesting masked action selection:")
 
     sample_state = [0.0, 0.0, 0] + [0] * 25
 
-    action = agent.select_action(sample_state)
+    valid_actions = [1, 3]
 
+    action = agent.select_action(
+        sample_state,
+        valid_actions
+    )
+
+    print("Valid actions:", valid_actions)
     print("Selected action:", action)
+    print("Selected action is valid:", action in valid_actions)
 
     print("\nTesting epsilon decay:")
 

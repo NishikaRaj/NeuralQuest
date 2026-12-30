@@ -1,8 +1,10 @@
 
 class GeneralizedGridWorld:
     """
-    A configurable GridWorld that provides layout-aware
-    observations for reinforcement learning agents.
+    Configurable layout-aware GridWorld environment.
+
+    Provides valid-action information for reinforcement
+    learning agents.
     """
 
     def __init__(self, obstacles=None):
@@ -72,18 +74,40 @@ class GeneralizedGridWorld:
 
         return self.get_state()
 
+    def get_valid_actions(self):
+
+        row, col = self.agent_position
+
+        valid_actions = []
+
+        for action, (row_change, col_change) in self.actions.items():
+
+            new_row = row + row_change
+            new_col = col + col_change
+
+            inside_grid = (
+                0 <= new_row < self.rows
+                and 0 <= new_col < self.cols
+            )
+
+            not_obstacle = (
+                (new_row, new_col) not in self.obstacles
+            )
+
+            if inside_grid and not_obstacle:
+                valid_actions.append(action)
+
+        return valid_actions
+
     def get_state(self):
 
         row, col = self.agent_position
 
-        # Normalize agent position
         normalized_row = row / (self.rows - 1)
         normalized_col = col / (self.cols - 1)
 
-        # Encode objective status
         objective_status = int(self.has_objective)
 
-        # Encode the complete obstacle layout
         obstacle_map = []
 
         for r in range(self.rows):
@@ -94,7 +118,6 @@ class GeneralizedGridWorld:
                     int((r, c) in self.obstacles)
                 )
 
-        # Combine all observations
         observation = [
             normalized_row,
             normalized_col,
@@ -113,6 +136,12 @@ class GeneralizedGridWorld:
         if action not in self.actions:
             raise ValueError("Invalid action!")
 
+        if action not in self.get_valid_actions():
+            raise ValueError(
+                f"Action {action} is not valid from "
+                f"position {self.agent_position}"
+            )
+
         row, col = self.agent_position
 
         self.current_step += 1
@@ -122,22 +151,10 @@ class GeneralizedGridWorld:
         new_row = row + row_change
         new_col = col + col_change
 
-        reward = -1
-
-        # Boundary detection
-        if (
-            new_row < 0 or new_row >= self.rows
-            or new_col < 0 or new_col >= self.cols
-        ):
-            new_row, new_col = row, col
-
-        # Obstacle detection
-        elif (new_row, new_col) in self.obstacles:
-            new_row, new_col = row, col
-
         self.agent_position = (new_row, new_col)
 
-        # Objective collection
+        reward = -1
+
         if (
             self.agent_position == self.objective
             and not self.has_objective
@@ -145,7 +162,6 @@ class GeneralizedGridWorld:
             self.has_objective = True
             reward = 10
 
-        # Successful completion
         terminated = (
             self.agent_position == self.exit
             and self.has_objective
@@ -154,7 +170,6 @@ class GeneralizedGridWorld:
         if terminated:
             reward = 50
 
-        # Time limit
         truncated = (
             self.current_step >= self.max_steps
             and not terminated
@@ -165,7 +180,8 @@ class GeneralizedGridWorld:
         info = {
             "position": self.agent_position,
             "has_objective": self.has_objective,
-            "steps": self.current_step
+            "steps": self.current_step,
+            "valid_actions": self.get_valid_actions()
         }
 
         return (
@@ -189,21 +205,12 @@ if __name__ == "__main__":
     print("Initial observation:", state)
     print("Observation length:", len(state))
 
-    print("\nObstacle map:")
-
-    for row in range(env.rows):
-
-        start = row * env.cols
-        end = start + env.cols
-
-        print(state[3 + start:3 + end])
+    print("Initial valid actions:", env.get_valid_actions())
 
     print("\nTesting one RIGHT action:")
 
     next_state, reward, terminated, truncated, info = env.step(3)
 
-    print("Next observation:", next_state)
+    print("Next position:", info["position"])
     print("Reward:", reward)
-    print("Terminated:", terminated)
-    print("Truncated:", truncated)
-    print("Info:", info)
+    print("Valid actions now:", info["valid_actions"])
